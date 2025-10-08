@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Guardian Ledger – Values Survey (Autonomy · Security · Efficiency)</title>
+<script src="https://cdn.plot.ly/plotly-2.30.0.min.js"></script>
+<style>
+:root {--bg:#0b1020;--card:#141b3d;--text:#ecf2ff;--muted:#9fb0ff;--accent:#6ea8fe;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,Segoe UI,Roboto,Arial;line-height:1.5}
+.container{max-width:980px;margin:0 auto;padding:22px}
+.card{background:var(--card);border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+h1{margin:0 0 8px;font-size:1.9rem;color:var(--accent)}
+h2{margin:0 0 12px;font-size:1.25rem}
+.small{font-size:.92rem;color:var(--muted)}
+.plot{height:430px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+button{background:var(--accent);border:none;color:#041023;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=email]{border:1px solid #2e3b80;background:#0f1533;color:#e0e8ff;padding:10px;border-radius:8px;min-width:260px}
+label{font-size:.95rem}
+.badge{display:inline-block;background:#1d2761;color:#cdd9ff;border:1px solid #324089;padding:4px 10px;border-radius:999px;margin-right:6px}
+.note{background:#0e1636;border:1px dashed #2b3a88;border-radius:12px;padding:10px;margin-top:8px}
+.ok{color:#b5f3b5}.err{color:#ffb3c1}
+hr{border:none;border-top:1px solid #2b3a88;margin:14px 0}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Instructions -->
+  <div class="card">
+    <h1 class="text-3xl font-bold text-center text-white mb-2">Guardian Ledger: Future Finance Survey</h1>
+    <p class="text-center text-gray-300 mb-6">
+      Help us understand how people balance <strong>Autonomy</strong>, <strong>Security</strong> and <strong>Efficiency</strong> in digital finance.
+    </p>
+   
+    <p><strong>Question:</strong> For each triangle, choose the balance of values that society should prioritise.    </p>
+    <div class="note">
+      <span class="badge">Autonomy</span>
+      <span class="badge">Security</span>
+      <span class="badge">Efficiency</span>
+      <div class="small">You can’t maximise all three at once. Closer to a corner = more of that value.</div>
+    </div>
+    <ol>
+      <li><strong>Click once</strong> inside each triangle to place your dot.</li>
+      <li>Do this for <strong>Now (2025)</strong> and <strong>Future (2075)</strong>.</li>
+      <li>Tick consent and press <strong>Submit</strong>.</li>
+    </ol>
+    <p class="small">Context: imagining finance in 2075 as AI-driven (“Guardian Ledger”).</p>
+  </div>
+
+  <!-- Now -->
+  <div class="card">
+    <h2>Now (2025)</h2>
+    <div id="plotNow" class="plot" aria-label="Ternary plot for 2025"></div>
+    <div id="nowOut" class="small"></div>
+  </div>
+
+  <!-- Future -->
+  <div class="card">
+    <h2>Future (2075)</h2>
+    <div id="plotFuture" class="plot" aria-label="Ternary plot for 2075"></div>
+    <div id="futureOut" class="small"></div>
+  </div>
+
+  <!-- Submit -->
+  <div class="card">
+    <h2>Submit your responses</h2>
+    <div class="row">
+      <label>Email (optional): <input id="email" type="email" placeholder="you@ucd.ie"></label>
+    </div>
+    <div style="margin:10px 0">
+      <label><input type="checkbox" id="consent"> I consent to my anonymised responses being used for this university project.</label>
+    </div>
+    <div class="row">
+      <button id="submitBtn" disabled>Submit</button>
+      <span id="status" class="small"></span>
+    </div>
+    <p class="small">Saved directly to our Supabase database — no downloads needed.</p>
+  </div>
+
+</div>
+
+<script>
+/* =============== CONFIG =============== */
+const labels = { a:'Autonomy', b:'Security', c:'Efficiency' };
+const STEP = 0.01; // 1% grid—dense & fully clickable
+
+// Your Supabase (as provided)
+const SUPABASE_URL = "https://sczywatackjymftpvjpz.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNjenl3YXRhY2tqeW1mdHB2anB6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk3NTk0NzIsImV4cCI6MjA3NTMzNTQ3Mn0.D7wHxmo5G8BkOB5wb8HHBo3SCMi1cXLz_ldad1cjHFI";
+const SUPABASE_TABLE = "Values";
+
+/* ===== Build a barycentric grid (a+b+c=1) ===== */
+function buildSimplexGrid(step=STEP){
+  const pts = {a:[], b:[], c:[]};
+  for(let ai=0; ai<=1/step; ai++){
+    const a = +(ai*step).toFixed(6);
+    for(let bi=0; bi<=1/step; bi++){
+      const b = +(bi*step).toFixed(6);
+      const c = +(1 - a - b).toFixed(6);
+      if(c < -1e-9) break;
+      if(c >= -1e-9){ if(c < 0) continue;
+        pts.a.push(a); pts.b.push(b); pts.c.push(c);
+      }
+    }
+  }
+  return pts;
+}
+const GRID = buildSimplexGrid(STEP);
+
+/* ============== PLOTS ============== */
+function makePlot(containerId){
+  const gridTrace = {
+    name:"grid",
+    type:"scatterternary",
+    mode:"markers",
+    a: GRID.a, b: GRID.b, c: GRID.c,
+    // slightly visible so the browser treats them as interactive (clickable)
+    marker:{ size:32, color:"rgba(110,168,254,0.06)" },
+    hovertemplate:""
+  };
+  const dotTrace = {
+    name:"selected",
+    type:"scatterternary",
+    mode:"markers",
+    a:[], b:[], c:[],
+    marker:{ size:14, symbol:"circle", color:"#6ea8fe" }
+  };
+
+  const layout = {
+    clickmode: 'event+select',
+    ternary:{
+      sum:1,
+      // hide built-in axis titles (avoid duplicates)
+      aaxis:{ showline:true, min:0, ticksuffix:'%', tickformat:',.0%', title:'' },
+      baxis:{ showline:true, min:0, ticksuffix:'%', tickformat:',.0%', title:'' },
+      caxis:{ showline:true, min:0, ticksuffix:'%', tickformat:',.0%', title:'' }
+    },
+    margin:{ l:70, r:70, t:90, b:70 },
+    paper_bgcolor:'rgba(0,0,0,0)',
+    plot_bgcolor:'rgba(0,0,0,0)',
+    font:{ color:'#e8eeff' },
+    showlegend:false,
+    // clean custom corner labels (no overlap)
+    annotations:[
+      {showarrow:false, text:'Autonomy',  xref:'paper', yref:'paper', x:0.50, y:1.13, font:{size:16, color:'#ffffff'}},
+      {showarrow:false, text:'Security',   xref:'paper', yref:'paper', x:1.12, y:0.02, font:{size:16, color:'#ffffff'}},
+      {showarrow:false, text:'Efficiency', xref:'paper', yref:'paper', x:-0.12, y:0.02, font:{size:16, color:'#ffffff'}}
+    ]
+  };
+
+  Plotly.newPlot(containerId, [gridTrace, dotTrace], layout, {displayModeBar:false});
+  return document.getElementById(containerId);
+}
+
+function attachClick(gd, outEl){
+  let current = null;
+  gd.on('plotly_click', (ev)=>{
+    const p = ev.points && ev.points[0];
+    if(!p) return;
+    // place the dot in trace index 1 (grid is trace 0)
+    Plotly.restyle(gd, {a:[[p.a]], b:[[p.b]], c:[[p.c]]}, [1]);
+    current = {a:p.a, b:p.b, c:p.c};
+    outEl.textContent =
+      `✔ Selected — Autonomy: ${(p.a*100).toFixed(0)}%, ` +
+      `Security: ${(p.b*100).toFixed(0)}%, ` +
+      `Efficiency: ${(p.c*100).toFixed(0)}%`;
+    checkReady();
+  });
+  return ()=> current;
+}
+
+const gdNow = makePlot('plotNow');
+const gdFut = makePlot('plotFuture');
+const getNow = attachClick(gdNow, document.getElementById('nowOut'));
+const getFut = attachClick(gdFut, document.getElementById('futureOut'));
+
+/* ============== FORM / SUBMIT ============== */
+const btn = document.getElementById('submitBtn');
+const consentEl = document.getElementById('consent');
+const statusEl = document.getElementById('status');
+function checkReady(){ btn.disabled = !(getNow() && getFut() && consentEl.checked); }
+consentEl.addEventListener('change', checkReady);
+
+/* ============== SUPABASE INSERT ============== */
+async function saveToSupabase(rows){
+  const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`;
+  for(const r of rows){
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal"
+      },
+      body: JSON.stringify(r)
+    });
+    if(!res.ok){
+      const txt = await res.text();
+      throw new Error(`Supabase ${res.status}: ${txt}`);
+    }
+  }
+}
+
+btn.addEventListener('click', async ()=>{
+  const n = getNow(), f = getFut();
+  if(!(n && f && consentEl.checked)) return;
+  const email = (document.getElementById('email').value || null);
+  const t = new Date().toISOString();
+  const rows = [
+    { timestamp:t, year:'Now',  a:n.a, b:n.b, c:n.c, email, labelA:labels.a, labelB:labels.b, labelC:labels.c },
+    { timestamp:t, year:'2075', a:f.a, b:f.b, c:f.c, email, labelA:labels.a, labelB:labels.b, labelC:labels.c }
+  ];
+  try{
+    await saveToSupabase(rows);
+    statusEl.textContent = "Saved to Supabase ✔";
+    statusEl.className = "ok";
+    btn.disabled = true;
+  }catch(err){
+    console.error(err);
+    statusEl.textContent = "Error saving (see console) ❌";
+    statusEl.className = "err";
+  }
+});
+</script>
+</body>
+</html>
